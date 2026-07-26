@@ -1,0 +1,25 @@
+#include "AS5048A.h"
+#include "E38S6G5.h"
+
+AS5048A motorEncoder(PC9);
+E38S6G5 pendulumEncoder;
+
+void setup()
+{
+    Serial.begin(115200);
+
+    motorEncoder.begin();
+    pendulumEncoder.begin();
+}
+
+void loop()
+{
+    float motorAngle = motorEncoder.readAngleDegrees();
+    int32_t pendulum = pendulumEncoder.getCount();
+
+    Serial.print(motorAngle);
+    Serial.print("  ");
+    Serial.println(pendulum);
+
+    delay(100);
+}

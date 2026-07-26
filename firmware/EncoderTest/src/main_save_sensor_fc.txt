@@ -1,0 +1,135 @@
+#include "MotorDriver.h"
+#include "FOC.h"
+#include "AS5048A.h"
+#include "FOCMath.h"
+
+float testElectricalAngle = 0.0f;
+constexpr uint PolePairs = 7;
+
+MotorDriver motorDriver;
+AS5048A motorEncoder(PC9);
+FOC foc(
+    motorDriver,
+    motorEncoder,
+    PolePairs);
+
+double lastMillis = 0;
+void setup()
+{
+    Serial.begin(115200);
+    delay(100);
+    bool success = motorDriver.begin(
+        12.0f,   // tatsächliche Versorgungsspannung einsetzen
+        25000    // 25 kHz
+    );
+
+    if (!success)
+    {
+        Serial.println("init failed");
+        while (true)
+        {
+            
+        }
+    }
+    Serial.println("init successful");
+    motorEncoder.begin();
+    delay(10);
+    motorEncoder.clearError();
+    
+    motorDriver.enable();
+    foc.alignSensor();
+
+    testElectricalAngle = foc.getElectricalAngle();
+
+    Serial.print("fester Testwinkel: ");
+    Serial.println(testElectricalAngle, 6);
+
+    auto diagnostics = motorEncoder.getDiagnostics();
+    uint16_t magnitude = motorEncoder.getMagnitude();
+
+    Serial.println("AS5048A diagnostics:");
+
+    Serial.print("AGC: ");
+    Serial.println(diagnostics.automaticGainControl);
+
+    Serial.print("Magnitude: ");
+    Serial.println(magnitude);
+
+    Serial.print("Magnet too weak: ");
+    Serial.println(diagnostics.magnetTooWeak);
+
+    Serial.print("Magnet too strong: ");
+    Serial.println(diagnostics.magnetTooStrong);
+
+    Serial.print("CORDIC overflow: ");
+    Serial.println(diagnostics.cordicOverflow);
+
+    Serial.print("Offset compensation finished: ");
+    Serial.println(
+        diagnostics.offsetCompensationFinished);
+    int16_t minimum = 16383;
+    uint16_t maximum = 0;
+
+    for (int i = 0; i < 200; i++)
+    {
+        uint16_t raw = motorEncoder.getRawAngle();
+
+        if (raw < minimum)
+            minimum = raw;
+
+        if (raw > maximum)
+            maximum = raw;
+        if (motorEncoder.hasError())
+        {
+            Serial.print("SPI error, response: 0x");
+            Serial.println(
+                motorEncoder.getLastResponse(),
+                HEX);
+            
+        }
+        Serial.println(raw);
+        if ((i % 20) == 0)
+        {
+            auto diagnostics =
+                motorEncoder.getDiagnostics();
+
+            uint16_t magnitude =
+                motorEncoder.getMagnitude();
+
+            Serial.print("raw: ");
+            Serial.print(raw);
+
+            Serial.print(", AGC: ");
+            Serial.print(
+                diagnostics.automaticGainControl);
+
+            Serial.print(", magnitude: ");
+            Serial.println(magnitude);
+        }
+        
+        delay(5);
+    }
+
+    Serial.print("min: ");
+    Serial.println(minimum);
+
+    Serial.print("max: ");
+    Serial.println(maximum);
+
+    Serial.print("spread: ");
+    Serial.println(maximum - minimum);
+
+    
+}
+
+void loop()
+{
+    foc.setVoltage(
+        0.0f,
+        2.0f,
+        testElectricalAngle);
+
+    delayMicroseconds(500);
+
+
+}

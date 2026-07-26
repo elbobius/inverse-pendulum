@@ -1,0 +1,25 @@
+Pendelencoder
+─────────────
++5V      → CN7 Pin 18
+GND      → CN7 Pin 20
+A        → CN7 Pin 28 (PA0)
+B        → CN7 Pin 30 (PA1)
+
+AS5048A
+────────
+3V3      → CN7  Pin 16
+GND      → CN10 Pin 9
+SCK      → CN10 Pin 11 (PA5)
+MISO     → CN10 Pin 13 (PA6)
+MOSI     → CN10 Pin 15 (PA7)
+CSN      → CN10 Pin 17 (PC9)
+
+
+SimpleFOC
+────────
+SimpleFOC IN1	→ CN10 Pin 19
+SimpleFOC IN2	→ CN10 Pin 21
+SimpleFOC IN3	→ CN10 Pin 33
+SimpleFOC EN	→ CN10  Pin 29
+SimpleFOC GND	→ CN10  Pin 20
+

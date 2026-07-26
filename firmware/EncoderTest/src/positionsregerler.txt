@@ -1,0 +1,223 @@
+#include <Arduino.h>
+#include <SimpleFOC.h>
+#include <SPI.h>
+
+// --------------------------------------------------
+// Hardware
+// --------------------------------------------------
+
+constexpr int POLE_PAIRS = 7;
+
+constexpr uint32_t PIN_PWM_A  = PC6;
+constexpr uint32_t PIN_PWM_B  = PC7;
+constexpr uint32_t PIN_PWM_C  = PC8;
+constexpr uint32_t PIN_ENABLE = PB5;
+constexpr uint32_t PIN_CS     = PC9;
+
+// --------------------------------------------------
+// SimpleFOC-Objekte
+// --------------------------------------------------
+
+BLDCMotor motor(POLE_PAIRS);
+
+BLDCDriver3PWM driver(
+    PIN_PWM_A,
+    PIN_PWM_B,
+    PIN_PWM_C,
+    PIN_ENABLE
+);
+
+MagneticSensorSPI sensor(
+    AS5048_SPI,
+    PIN_CS
+);
+
+// --------------------------------------------------
+// Testzustand
+// --------------------------------------------------
+
+float startPosition = 0.0f;
+uint32_t movementStartTime = 0;
+uint32_t lastPrintTime = 0;
+bool targetChanged = false;
+
+// --------------------------------------------------
+// Sicherer Stopp
+// --------------------------------------------------
+
+void stopForever()
+{
+    motor.disable();
+
+    while (true)
+    {
+        delay(1000);
+    }
+}
+
+// --------------------------------------------------
+// Setup
+// --------------------------------------------------
+
+void setup()
+{
+    Serial.begin(115200);
+    delay(1500);
+
+    SimpleFOCDebug::enable(&Serial);
+
+    Serial.println();
+    Serial.println("==============================");
+    Serial.println("FOC-Positionsregler-Test");
+    Serial.println("==============================");
+
+    // ----------------------------------------------
+    // Sensor
+    // ----------------------------------------------
+
+    SPI.begin();
+
+    sensor.init(&SPI);
+
+    // Sensorzustand stabilisieren
+    for (int i = 0; i < 20; i++)
+    {
+        sensor.update();
+        delay(5);
+    }
+
+    Serial.print("Sensorwinkel vor Initialisierung: ");
+    Serial.println(sensor.getAngle(), 4);
+
+    motor.linkSensor(&sensor);
+
+    // ----------------------------------------------
+    // Treiber
+    // ----------------------------------------------
+
+    driver.voltage_power_supply = 11.0f;
+    driver.voltage_limit = 2.0f;
+
+    if (!driver.init())
+    {
+        Serial.println("FEHLER: driver.init()");
+        stopForever();
+    }
+
+    motor.linkDriver(&driver);
+
+    // ----------------------------------------------
+    // Motorregelung
+    // ----------------------------------------------
+
+    motor.controller = MotionControlType::angle;
+    motor.torque_controller = TorqueControlType::voltage;
+
+    // Normale maximale Motorspannung
+    motor.voltage_limit = 2.0f;
+
+    // Spannung während der FOC-Ausrichtung
+    motor.voltage_sensor_align = 2.0f;
+
+    // Begrenzung der inneren Geschwindigkeit
+    motor.velocity_limit = 2.0f;
+
+    // Positionsregler:
+    // Winkelabweichung -> gewünschte Geschwindigkeit
+    motor.P_angle.P = 3.0f;
+    motor.P_angle.I = 0.0f;
+    motor.P_angle.D = 0.0f;
+
+    // Geschwindigkeitsregler:
+    // Geschwindigkeitsabweichung -> Motorspannung
+    motor.PID_velocity.P = 0.08f;
+    motor.PID_velocity.I = 0.2f;
+    motor.PID_velocity.D = 0.0f;
+    motor.PID_velocity.limit = 1.5f;
+    motor.PID_velocity.output_ramp = 20.0f;
+
+    motor.LPF_velocity.Tf = 0.03f;
+
+    // Die automatische Erkennung hat mehrfach CW ergeben.
+    motor.sensor_direction = Direction::CW;
+
+    motor.useMonitoring(Serial);
+
+    if (!motor.init())
+    {
+        Serial.println("FEHLER: motor.init()");
+        stopForever();
+    }
+
+    // ----------------------------------------------
+    // FOC-Ausrichtung
+    // ----------------------------------------------
+
+    Serial.println("FOC-Ausrichtung startet");
+    Serial.println("Rotor nicht festhalten!");
+
+    if (!motor.initFOC())
+    {
+        Serial.println("FEHLER: motor.initFOC()");
+        stopForever();
+    }
+
+    Serial.println("FOC-Ausrichtung beendet");
+
+    // Aktuelle Position nach der Ausrichtung übernehmen.
+    sensor.update();
+    startPosition = sensor.getAngle();
+
+    // Zunächst genau diese Position halten.
+    motor.target = startPosition;
+
+    Serial.print("Startposition: ");
+    Serial.println(startPosition, 4);
+
+    Serial.println("Motor hält zunächst die aktuelle Position.");
+    Serial.println("Nach 3 Sekunden folgt ein Sollsprung von +0.30 rad.");
+
+    movementStartTime = millis();
+}
+
+// --------------------------------------------------
+// Hauptschleife
+// --------------------------------------------------
+
+void loop()
+{
+    // FOC muss so schnell wie möglich ausgeführt werden.
+    motor.loopFOC();
+    motor.move();
+
+    // Nach 3 Sekunden ca. 17 Grad weiterdrehen.
+    if (!targetChanged &&
+        millis() - movementStartTime >= 3000)
+    {
+        motor.target = startPosition + 0.30f;
+        targetChanged = true;
+
+        Serial.println();
+        Serial.print("Neues Ziel: ");
+        Serial.println(motor.target, 4);
+    }
+
+    // Nur langsam ausgeben, damit die FOC-Schleife
+    // nicht durch Serial-Ausgaben ausgebremst wird.
+    if (millis() - lastPrintTime >= 200)
+    {
+        lastPrintTime = millis();
+
+        Serial.print("Ist: ");
+        Serial.print(motor.shaft_angle, 4);
+
+        Serial.print("  Ziel: ");
+        Serial.print(motor.target, 4);
+
+        Serial.print("  Geschwindigkeit: ");
+        Serial.print(motor.shaft_velocity, 4);
+
+        Serial.print("  Uq: ");
+        Serial.println(motor.voltage.q, 4);
+    }
+}

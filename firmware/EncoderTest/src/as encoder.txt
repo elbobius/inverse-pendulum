@@ -1,0 +1,108 @@
+#include <Arduino.h>
+#include <SPI.h>
+
+constexpr uint8_t PIN_CS = PC9;
+
+// AS5048A Winkelregister
+constexpr uint16_t ANGLE_REGISTER = 0x3FFF;
+
+uint16_t addEvenParity(uint16_t value)
+{
+    uint16_t valueWithoutParity = value & 0x7FFF;
+
+    uint8_t ones = 0;
+    for (uint8_t bit = 0; bit < 15; bit++)
+    {
+        if (valueWithoutParity & (1U << bit))
+        {
+            ones++;
+        }
+    }
+
+    // Bit 15 setzen, wenn die Anzahl der Einsen ungerade ist.
+    // Dadurch entsteht insgesamt gerade Parität.
+    if (ones % 2 != 0)
+    {
+        valueWithoutParity |= 0x8000;
+    }
+
+    return valueWithoutParity;
+}
+
+uint16_t spiTransfer16(uint16_t command)
+{
+    digitalWrite(PIN_CS, LOW);
+    delayMicroseconds(1);
+
+    uint16_t response = SPI.transfer16(command);
+
+    digitalWrite(PIN_CS, HIGH);
+    delayMicroseconds(1);
+
+    return response;
+}
+
+uint16_t readRegister(uint16_t address)
+{
+    // Bit 14 = 1 bedeutet Lesen
+    uint16_t command = 0x4000 | (address & 0x3FFF);
+    command = addEvenParity(command);
+
+    // Erste Übertragung sendet den Lesebefehl.
+    spiTransfer16(command);
+
+    // Die Antwort kommt bei der folgenden Übertragung.
+    uint16_t response = spiTransfer16(0x0000);
+
+    return response;
+}
+
+void setup()
+{
+    Serial.begin(115200);
+    delay(1000);
+
+    pinMode(PIN_CS, OUTPUT);
+    digitalWrite(PIN_CS, HIGH);
+
+    SPI.setSCLK(PA5);
+    SPI.setMISO(PA6);
+    SPI.setMOSI(PA7);
+
+    SPI.begin();
+
+    Serial.println("AS5048A Test gestartet");
+}
+
+void loop()
+{
+    SPI.beginTransaction(SPISettings(
+        1000000,   // zunächst nur 1 MHz
+        MSBFIRST,
+        SPI_MODE1
+    ));
+
+    uint16_t response = readRegister(ANGLE_REGISTER);
+
+    SPI.endTransaction();
+
+    bool errorFlag = response & 0x4000;
+    uint16_t rawAngle = response & 0x3FFF;
+
+    float angleDegrees = rawAngle * 360.0f / 16384.0f;
+
+    Serial.print("Antwort: 0x");
+    Serial.print(response, HEX);
+
+    Serial.print(" | Fehler: ");
+    Serial.print(errorFlag ? "JA" : "NEIN");
+
+    Serial.print(" | Rohwert: ");
+    Serial.print(rawAngle);
+
+    Serial.print(" | Winkel: ");
+    Serial.print(angleDegrees, 2);
+    Serial.println(" Grad");
+
+    delay(250);
+}
